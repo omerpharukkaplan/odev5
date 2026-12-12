@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MAK4451 · OKT Lot Numarası Hata Kontrol Sistemi</title>
+  <!-- Tesseract.js CDN (Tarayıcı içi ücretsiz OCR) -->
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --border: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --ok: #22c55e;
+      --nok: #ef4444;
+      --warn: #f59e0b;
+    }
+    * { box-sizing: border-box; font-family: 'Segoe UI', system-ui, sans-serif; }
+    body {
+      margin: 0; padding: 24px; background: var(--bg); color: var(--text);
+      display: flex; justify-content: center;
+    }
+    .container { max-width: 1050px; width: 100%; }
+    header {
+      border-bottom: 1px solid var(--border); padding-bottom: 16px; margin-bottom: 24px;
+      display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;
+    }
+    h1 { margin: 0; font-size: 1.45rem; color: var(--accent); }
+    .subtitle { color: var(--muted); font-size: 0.9rem; margin-top: 4px; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+    @media (max-width: 820px) { .grid { grid-template-columns: 1fr; } }
+    .card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 20px;
+    }
+    .card h2 { margin-top: 0; font-size: 1.1rem; border-bottom: 1px solid var(--border); padding-bottom: 10px; }
+    label { display: block; font-size: 0.85rem; color: var(--muted); margin-bottom: 6px; margin-top: 12px; }
+    input[type="text"], input[type="password"], input[type="file"] {
+      width: 100%; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--border);
+      background: #0f172a; color: var(--text); font-size: 0.95rem;
+    }
+    .slider-row { display: flex; align-items: center; gap: 12px; margin-top: 6px; }
+    input[type="range"] { flex: 1; }
+    button {
+      width: 100%; margin-top: 18px; padding: 12px; border: none; border-radius: 8px;
+      background: var(--accent); color: #0f172a; font-weight: 700; font-size: 1rem;
+      cursor: pointer; transition: 0.2s;
+    }
+    button:hover { opacity: 0.9; }
+    button:disabled { background: #475569; color: #94a3b8; cursor: not-allowed; }
+    .preview-box {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 14px;
+    }
+    .img-frame {
+      background: #0f172a; border: 1px dashed var(--border); border-radius: 8px;
+      padding: 8px; text-align: center; min-height: 180px; display: flex; flex-direction: column; justify-content: center;
+    }
+    .img-frame span { font-size: 0.78rem; color: var(--muted); margin-bottom: 6px; }
+    .img-frame img, .img-frame canvas { max-width: 100%; max-height: 220px; border-radius: 6px; margin: auto; }
+    .badge {
+      display: inline-block; padding: 6px 14px; border-radius: 999px; font-weight: 800;
+      font-size: 1rem; letter-spacing: 0.5px;
+    }
+    .badge-ok { background: rgba(34, 197, 94, 0.2); color: var(--ok); border: 1px solid var(--ok); }
+    .badge-nok { background: rgba(239, 68, 68, 0.2); color: var(--nok); border: 1px solid var(--nok); }
+    .badge-wait { background: rgba(148, 163, 184, 0.15); color: var(--muted); }
+    .result-row {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 10px 0; border-bottom: 1px solid var(--border);
+    }
+    .result-row:last-child { border-bottom: none; }
+    .code-out {
+      font-family: 'Consolas', monospace; background: #0f172a; padding: 4px 10px;
+      border-radius: 6px; border: 1px solid var(--border); color: #e2e8f0;
+    }
+    .status-text { font-size: 0.85rem; color: var(--warn); margin-top: 10px; min-height: 20px; }
+  </style>
+</head>
+<body>
+<div class="container">
+  <header>
+    <div>
+      <h1>MAK4451 · Senaryo A: OKT ile Lot Numarası Kontrolü</h1>
+      <div class="subtitle">Ön İşleme (Gri Tonlama + Eşikleme) · Tesseract.js OCR · Gemini API İkinci Görüş</div>
+    </div>
+    <div id="finalDecision" class="badge badge-wait">BEKLENİYOR</div>
+  </header>
+
+  <div class="grid">
+    <!-- SOL PANEL: AYARLAR VE GÖRÜNTÜ YÜKLEME -->
+    <div class="card">
+      <h2>1. Girdi ve Görüntü Ön İşleme</h2>
+
+      <label for="apiKey">Gemini API Anahtarı (Çalışma anında girilir, kaydedilmez):</label>
+      <input type="password" id="apiKey" placeholder="AIzaSy... (Google AI Studio anahtarınız)" />
+
+      <label for="regexRule">Beklenen Lot Biçimi (Regex Kuralı):</label>
+      <input type="text" id="regexRule" value="^LOT-2026-\d{4}$" />
+      <small style="color: var(--muted); font-size: 0.78rem;">Varsayılan kural: <b>LOT-2026-1234</b> (Başında LOT-2026- ve sonunda 4 rakam)</small>
+
+      <label for="imageInput">Etiket Fotoğrafı Yükle:</label>
+      <input type="file" id="imageInput" accept="image/*" />
+
+      <label for="thresholdSlider">İkili Eşikleme (Threshold) Değeri: <b id="threshVal">128</b></label>
+      <div class="slider-row">
+        <span style="font-size:0.8rem;">50</span>
+        <input type="range" id="thresholdSlider" min="50" max="220" value="128" />
+        <span style="font-size:0.8rem;">220</span>
+      </div>
+
+      <div class="preview-box">
+        <div class="img-frame">
+          <span>Orijinal Fotoğraf</span>
+          <img id="origPreview" alt="Henüz yüklenmedi" />
+        </div>
+        <div class="img-frame">
+          <span>Ön İşlenmiş (Gri + Eşiklenmiş)</span>
+          <canvas id="procCanvas"></canvas>
+        </div>
+      </div>
+
+      <button id="analyzeBtn" disabled>Analiz Et (Tesseract.js + Gemini)</button>
+      <div id="statusLog" class="status-text"></div>
+    </div>
+
+    <!-- SAĞ PANEL: SONUÇ VE KARŞILAŞTIRMA -->
+    <div class="card">
+      <h2>2. Okuma ve Karşılaştırma Sonuçları</h2>
+
+      <div class="result-row">
+        <span><b>Tesseract.js</b> Okunan Metin:</span>
+        <span id="tessText" class="code-out">-</span>
+      </div>
+      <div class="result-row">
+        <span><b>Tesseract.js</b> Güven Skoru:</span>
+        <span id="tessConf">-</span>
+      </div>
+      <div class="result-row">
+        <span><b>Tesseract.js</b> Biçim Kararı:</span>
+        <span id="tessDecision" class="badge badge-wait">-</span>
+      </div>
+
+      <hr style="border-color: var(--border); margin: 16px 0;" />
+
+      <div class="result-row">
+        <span><b>Gemini API</b> İkinci Görüş:</span>
+        <span id="gemText" class="code-out">-</span>
+      </div>
+      <div class="result-row">
+        <span><b>Gemini API</b> Biçim Kararı:</span>
+        <span id="gemDecision" class="badge badge-wait">-</span>
+      </div>
+
+      <hr style="border-color: var(--border); margin: 16px 0;" />
+
+      <div class="result-row">
+        <span><b>Motor Karşılaştırması:</b></span>
+        <span id="compareResult" style="font-weight: 600; color: var(--muted);">-</span>
+      </div>
+      <div style="margin-top: 14px; padding: 12px; background: #0f172a; border-radius: 8px; font-size: 0.85rem; color: var(--muted);">
+        <b>Sistem Mantığı:</b> Yüklenen görüntü önce gri tonlamaya dönüştürülür ve seçilen eşik değerine göre siyah-beyaz ikili (binary) görüntüye çevrilir. Ardından Tesseract.js ve Gemini API paralel çalıştırılarak düzenli ifade (Regex) kontrolü yapılır.
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  const imageInput = document.getElementById('imageInput');
+  const origPreview = document.getElementById('origPreview');
+  const procCanvas = document.getElementById('procCanvas');
+  const ctx = procCanvas.getContext('2d');
+  const thresholdSlider = document.getElementById('thresholdSlider');
+  const threshVal = document.getElementById('threshVal');
+  const analyzeBtn = document.getElementById('analyzeBtn');
+  const statusLog = document.getElementById('statusLog');
+
+  let loadedImg = null;
+  let originalBase64 = "";
+  let originalMime = "image/jpeg";
+
+  // 1. Görüntü Ön İşleme Fonksiyonu (Gri Tonlama + İkili Eşikleme)
+  function preprocessImage() {
+    if (!loadedImg) return;
+    const maxW = 900;
+    const scale = loadedImg.width > maxW ? maxW / loadedImg.width : 1;
+    procCanvas.width = loadedImg.width * scale;
+    procCanvas.height = loadedImg.height * scale;
+
+    ctx.drawImage(loadedImg, 0, 0, procCanvas.width, procCanvas.height);
+    const imgData = ctx.getImageData(0, 0, procCanvas.width, procCanvas.height);
+    const data = imgData.data;
+    const thresh = parseInt(thresholdSlider.value, 10);
+
+    for (let i = 0; i < data.length; i += 4) {
+      // Luminance formülü ile gri tonlama
+      const gray = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+      // İkili eşikleme (Thresholding)
+      const bin = gray >= thresh ? 255 : 0;
+      data[i] = data[i + 1] = data[i + 2] = bin;
+    }
+    ctx.putImageData(imgData, 0, 0);
+  }
+
+  thresholdSlider.addEventListener('input', () => {
+    threshVal.textContent = thresholdSlider.value;
+    preprocessImage();
+  });
+
+  imageInput.addEventListener('change', (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    originalMime = file.type || "image/jpeg";
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      origPreview.src = ev.target.result;
+      originalBase64 = ev.target.result.split(',')[1];
+      const img = new Image();
+      img.onload = () => {
+        loadedImg = img;
+        preprocessImage();
+        analyzeBtn.disabled = false;
+        statusLog.textContent = "Fotoğraf hazır. Analiz Et butonuna basabilirsiniz.";
+      };
+      img.src = ev.target.result;
+    };
+    reader.readAsDataURL(file);
+  });
+
+  function checkFormat(rawText, regexStr) {
+    const cleaned = rawText.toUpperCase().replace(/[^A-Z0-9\-]/g, '').trim();
+    const regex = new RegExp(regexStr);
+    return { cleaned, isOk: regex.test(cleaned) };
+  }
+
+  function setBadge(el, isOk, label) {
+    el.className = "badge " + (isOk ? "badge-ok" : "badge-nok");
+    el.textContent = label || (isOk ? "OK (UYGUN)" : "NOK (HATALI)");
+  }
+
+  // 2. Gemini API Çağrısı
+  async function callGemini(apiKey) {
+    if (!apiKey) return { text: "API_ANAHTARI_YOK", error: true };
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`;
+    const payload = {
+      contents: [{
+        parts: [
+          { text: "Bu görüntüdeki etiket üzerinde yazan lot/seri kodunu oku. Sadece kodu döndür, başka hiçbir açıklama veya noktalama işareti ekleme. Örnek çıktı: LOT-2026-1042" },
+          { inline_data: { mime_type: originalMime, data: originalBase64 } }
+        ]
+      }]
+    };
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload)
+    });
+    if (!res.ok) {
+      const err = await res.json();
+      throw new Error(err.error?.message || "Gemini API hatası");
+    }
+    const data = await res.json();
+    const out = data.candidates?.[0]?.content?.parts?.[0]?.text || "";
+    return { text: out.trim(), error: false };
+  }
+
+  // 3. Ana Analiz Akışı
+  analyzeBtn.addEventListener('click', async () => {
+    const apiKey = document.getElementById('apiKey').value.trim();
+    const regexStr = document.getElementById('regexRule').value.trim();
+
+    analyzeBtn.disabled = true;
+    statusLog.textContent = "Tesseract.js ve Gemini API çalıştırılıyor, lütfen bekleyin...";
+
+    try {
+      // Tesseract.js okuma (ön işlenmiş canvas üzerinden)
+      const tessPromise = Tesseract.recognize(procCanvas, 'eng', {
+        tessedit_char_whitelist: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-'
+      });
+
+      // Gemini okuma
+      const gemPromise = callGemini(apiKey);
+
+      const [tessRes, gemRes] = await Promise.all([tessPromise, gemPromise]);
+
+      // Tesseract sonuç işleme
+      const tessRaw = tessRes.data.text || "";
+      const tessCheck = checkFormat(tessRaw, regexStr);
+      const conf = Math.round(tessRes.data.confidence || 0);
+
+      document.getElementById('tessText').textContent = tessCheck.cleaned || "(Boş)";
+      document.getElementById('tessConf').textContent = `%${conf}`;
+      setBadge(document.getElementById('tessDecision'), tessCheck.isOk);
+
+      // Gemini sonuç işleme
+      let gemCheck = { cleaned: "-", isOk: false };
+      if (!gemRes.error) {
+        gemCheck = checkFormat(gemRes.text, regexStr);
+        document.getElementById('gemText').textContent = gemCheck.cleaned || "(Boş)";
+        setBadge(document.getElementById('gemDecision'), gemCheck.isOk);
+      } else {
+        document.getElementById('gemText').textContent = "Anahtar girilmedi";
+        document.getElementById('gemDecision').className = "badge badge-wait";
+        document.getElementById('gemDecision').textContent = "ATLANDI";
+      }
+
+      // Karşılaştırma ve Nihai Karar
+      const compareEl = document.getElementById('compareResult');
+      const finalEl = document.getElementById('finalDecision');
+
+      if (!gemRes.error) {
+        if (tessCheck.cleaned === gemCheck.cleaned) {
+          compareEl.style.color = "var(--ok)";
+          compareEl.textContent = "TAM UYUM (İki motor aynı kodu okudu)";
+        } else {
+          compareEl.style.color = "var(--warn)";
+          compareEl.textContent = "FARKLI OKUMA (Işık/Eşik değerini kontrol edin)";
+        }
+        setBadge(finalEl, tessCheck.isOk && gemCheck.isOk);
+      } else {
+        compareEl.style.color = "var(--muted)";
+        compareEl.textContent = "Karşılaştırma için Gemini API anahtarı giriniz";
+        setBadge(finalEl, tessCheck.isOk);
+      }
+
+      statusLog.textContent = "Analiz tamamlandı.";
+    } catch (err) {
+      statusLog.textContent = "Hata oluştu: " + err.message;
+    } finally {
+      analyzeBtn.disabled = false;
+    }
+  });
+</script>
+</body>
+</html>
