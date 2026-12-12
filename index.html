@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>MAK4451 · OKT Lot Numarası Hata Kontrol Sistemi</title>
+  <title>MAK4451 · OKT Ürün Kodu Hata Kontrol Sistemi</title>
   <!-- Tesseract.js CDN (Tarayıcı içi ücretsiz OCR) -->
   <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
   <style>
@@ -82,7 +82,7 @@
 <div class="container">
   <header>
     <div>
-      <h1>MAK4451 · Senaryo A: OKT ile Lot Numarası Kontrolü</h1>
+      <h1>MAK4451 · Senaryo A: OKT ile Ürün / Lot Kodu Kontrolü</h1>
       <div class="subtitle">Ön İşleme (Gri Tonlama + Eşikleme) · Tesseract.js OCR · Gemini API İkinci Görüş</div>
     </div>
     <div id="finalDecision" class="badge badge-wait">BEKLENİYOR</div>
@@ -96,11 +96,11 @@
       <label for="apiKey">Gemini API Anahtarı (Çalışma anında girilir, kaydedilmez):</label>
       <input type="password" id="apiKey" placeholder="AIzaSy... (Google AI Studio anahtarınız)" />
 
-      <label for="regexRule">Beklenen Lot Biçimi (Regex Kuralı):</label>
-      <input type="text" id="regexRule" value="^LOT-2026-\d{4}$" />
-      <small style="color: var(--muted); font-size: 0.78rem;">Varsayılan kural: <b>LOT-2026-1234</b> (Başında LOT-2026- ve sonunda 4 rakam)</small>
+      <label for="regexRule">Beklenen Ürün/Lot Kodu Biçimi (Regex Kuralı):</label>
+      <input type="text" id="regexRule" value="^2089895$" />
+      <small style="color: var(--muted); font-size: 0.78rem;">Varsayılan kural: <b>2089895</b> (rOtring 7 haneli ürün kodu)</small>
 
-      <label for="imageInput">Etiket Fotoğrafı Yükle:</label>
+      <label for="imageInput">Ürün / Etiket Fotoğrafı Yükle:</label>
       <input type="file" id="imageInput" accept="image/*" />
 
       <label for="thresholdSlider">İkili Eşikleme (Threshold) Değeri: <b id="threshVal">128</b></label>
@@ -130,7 +130,7 @@
       <h2>2. Okuma ve Karşılaştırma Sonuçları</h2>
 
       <div class="result-row">
-        <span><b>Tesseract.js</b> Okunan Metin:</span>
+        <span><b>Tesseract.js</b> Okunan Kod:</span>
         <span id="tessText" class="code-out">-</span>
       </div>
       <div class="result-row">
@@ -160,7 +160,7 @@
         <span id="compareResult" style="font-weight: 600; color: var(--muted);">-</span>
       </div>
       <div style="margin-top: 14px; padding: 12px; background: #0f172a; border-radius: 8px; font-size: 0.85rem; color: var(--muted);">
-        <b>Sistem Mantığı:</b> Yüklenen görüntü önce gri tonlamaya dönüştürülür ve seçilen eşik değerine göre siyah-beyaz ikili (binary) görüntüye çevrilir. Ardından Tesseract.js ve Gemini API paralel çalıştırılarak düzenli ifade (Regex) kontrolü yapılır.
+        <b>Sistem Mantığı:</b> Yüklenen görüntü önce gri tonlamaya dönüştürülür ve seçilen eşik değerine göre siyah-beyaz ikili (binary) görüntüye çevrilir. Ardından Tesseract.js ve Gemini API paralel çalıştırılarak 7 haneli ürün kodu düzenli ifade (Regex) ile doğrulanır.
       </div>
     </div>
   </div>
@@ -228,10 +228,20 @@
     reader.readAsDataURL(file);
   });
 
-  function checkFormat(rawText, regexStr) {
-    const cleaned = rawText.toUpperCase().replace(/[^A-Z0-9\-]/g, '').trim();
+  // Kutudaki diğer metinler arasından 6-8 haneli ürün kodu adayını ayıklama ve kontrol etme
+  function extractAndCheckFormat(rawText, regexStr) {
+    const tokens = rawText.toUpperCase().split(/\s+/).map(t => t.replace(/[^A-Z0-9]/g, '')).filter(Boolean);
     const regex = new RegExp(regexStr);
-    return { cleaned, isOk: regex.test(cleaned) };
+
+    // Önce kurala tam uyan bir parça var mı bak
+    const exactMatch = tokens.find(t => regex.test(t));
+    if (exactMatch) {
+      return { cleaned: exactMatch, isOk: true };
+    }
+
+    // Yoksa 2089 ile başlayan veya 6-8 karakter uzunluğundaki en yakın kodu göster (NOK durumu için)
+    const candidate = tokens.find(t => t.startsWith('208') || (t.length >= 6 && t.length <= 8)) || tokens.join(' ').slice(0, 20);
+    return { cleaned: candidate, isOk: regex.test(candidate) };
   }
 
   function setBadge(el, isOk, label) {
@@ -239,14 +249,14 @@
     el.textContent = label || (isOk ? "OK (UYGUN)" : "NOK (HATALI)");
   }
 
-  // 2. Gemini API Çağrısı
+  // 2. Gemini API Çağrısı (rOtring ürün kutusu sağ üst kodu odaklı)
   async function callGemini(apiKey) {
     if (!apiKey) return { text: "API_ANAHTARI_YOK", error: true };
     const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`;
     const payload = {
       contents: [{
         parts: [
-          { text: "Bu görüntüdeki etiket üzerinde yazan lot/seri kodunu oku. Sadece kodu döndür, başka hiçbir açıklama veya noktalama işareti ekleme. Örnek çıktı: LOT-2026-1042" },
+          { text: "Bu ürün kutusunun sağ üst kısmındaki 7 haneli ürün/seri kodunu (örneğin 2089895) oku. Barkodu veya diğer yazıları değil, sadece bu 7 haneli kodu döndür, başka hiçbir açıklama ekleme." },
           { inline_data: { mime_type: originalMime, data: originalBase64 } }
         ]
       }]
@@ -276,7 +286,7 @@
     try {
       // Tesseract.js okuma (ön işlenmiş canvas üzerinden)
       const tessPromise = Tesseract.recognize(procCanvas, 'eng', {
-        tessedit_char_whitelist: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-'
+        tessedit_char_whitelist: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'
       });
 
       // Gemini okuma
@@ -286,18 +296,18 @@
 
       // Tesseract sonuç işleme
       const tessRaw = tessRes.data.text || "";
-      const tessCheck = checkFormat(tessRaw, regexStr);
+      const tessCheck = extractAndCheckFormat(tessRaw, regexStr);
       const conf = Math.round(tessRes.data.confidence || 0);
 
-      document.getElementById('tessText').textContent = tessCheck.cleaned || "(Boş)";
+      document.getElementById('tessText').textContent = tessCheck.cleaned || "(Okunamadı)";
       document.getElementById('tessConf').textContent = `%${conf}`;
       setBadge(document.getElementById('tessDecision'), tessCheck.isOk);
 
       // Gemini sonuç işleme
       let gemCheck = { cleaned: "-", isOk: false };
       if (!gemRes.error) {
-        gemCheck = checkFormat(gemRes.text, regexStr);
-        document.getElementById('gemText').textContent = gemCheck.cleaned || "(Boş)";
+        gemCheck = extractAndCheckFormat(gemRes.text, regexStr);
+        document.getElementById('gemText').textContent = gemCheck.cleaned || "(Okunamadı)";
         setBadge(document.getElementById('gemDecision'), gemCheck.isOk);
       } else {
         document.getElementById('gemText').textContent = "Anahtar girilmedi";
