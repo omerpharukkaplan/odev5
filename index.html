@@ -256,7 +256,7 @@
     const payload = {
       contents: [{
         parts: [
-          { text: "Bu ürün kutusunun sağ üst kısmındaki 7 haneli ürün/seri kodunu (örneğin 2089895) oku. Barkodu veya diğer yazıları değil, sadece bu 7 haneli kodu döndür, başka hiçbir açıklama ekleme." },
+          { text: "Bu ürün kutusunun sağ üst kısmındaki ürün/seri kodunu oku. Kesinlikle tahmin yapma veya eksik/silik rakamları otomatik tamamlama. Görüntü bulanıksa sadece OKUNAMADI yaz; orta rakamlar silikse sadece net gördüğün karakterleri (örneğin 20 95 gibi) döndür, başka hiçbir açıklama yazma." },
           { inline_data: { mime_type: originalMime, data: originalBase64 } }
         ]
       }]
